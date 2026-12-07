@@ -58,7 +58,9 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function fingerprintOf(req: Request): string {
+export function fingerprintOf(
+  req: Pick<Request, 'method' | 'baseUrl' | 'path' | 'body'>,
+): string {
   return createHash('sha256')
     .update(`${req.method} ${req.baseUrl}${req.path}\n${stableStringify(req.body ?? {})}`)
     .digest('hex');
