@@ -49,6 +49,15 @@ export function webhookRoutes(deps: WebhookDeps): Router {
       res.status(400).json({ error: 'eventType is required' });
       return;
     }
+    const knownEventTypes = [
+      'listing_created',
+      'purchase_settled',
+      'credits_retired',
+    ];
+    if (!knownEventTypes.includes(body.eventType)) {
+      res.status(400).json({ error: 'invalid eventType' });
+      return;
+    }
     try {
       new URL(body.url);
     } catch {
@@ -84,50 +93,7 @@ export function webhookRoutes(deps: WebhookDeps): Router {
     res.json({ webhooks: rows });
   });
 
-  // ── GET /webhooks/:id ──────────────────────────────────────────────────
-  router.get('/:id', (req, res) => {
-    const row = store.getWebhook(req.params.id);
-    if (!row) { res.status(404).json({ error: 'webhook not found' }); return; }
-    res.json(toResponse(row));
-  });
-
-  // ── PATCH /webhooks/:id ────────────────────────────────────────────────
-  router.patch('/:id', (req, res) => {
-    const row = store.getWebhook(req.params.id);
-    if (!row) { res.status(404).json({ error: 'webhook not found' }); return; }
-
-    const body = req.body as Record<string, unknown>;
-    const fields: Parameters<typeof store.updateWebhook>[1] = {};
-    if (typeof body.url === 'string') {
-      try { new URL(body.url); } catch { res.status(400).json({ error: 'url must be a valid URL' }); return; }
-      fields.url = body.url;
-    }
-    if (typeof body.active === 'boolean') {
-      fields.active = body.active ? 1 : 0;
-    }
-
-    store.updateWebhook(req.params.id, fields, config.now());
-    res.json(toResponse(store.getWebhook(req.params.id)!));
-  });
-
-  // ── POST /webhooks/:id/rotate-secret ──────────────────────────────────
-  router.post('/:id/rotate-secret', (req, res) => {
-    const row = store.getWebhook(req.params.id);
-    if (!row) { res.status(404).json({ error: 'webhook not found' }); return; }
-
-    const newSecret = generateSecret();
-    store.updateWebhook(req.params.id, { secret: newSecret }, config.now());
-    res.json({ id: req.params.id, secret: newSecret });
-  });
-
-  // ── DELETE /webhooks/:id ───────────────────────────────────────────────
-  router.delete('/:id', (req, res) => {
-    const row = store.getWebhook(req.params.id);
-    if (!row) { res.status(404).json({ error: 'webhook not found' }); return; }
-
-    store.updateWebhook(req.params.id, { active: 0 }, config.now());
-    res.status(204).send();
-  });
+  // ── GET /webhooks/:id ─────────────────────────────────────────────────
 
   return router;
 }
