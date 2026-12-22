@@ -315,12 +315,12 @@ class DeadLetterQueue:
         ]
 
     def mark_replayed(self, entry_id: int) -> None:
-        """Mark a DLQ entry as replayed."""
+        """Mark a DLQ entry as replayed and reset its attempt count."""
         now = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
             """
             UPDATE dead_letter_queue
-            SET replayed = 1, replayed_at = ?
+            SET replayed = 1, replayed_at = ?, attempt_count = 0
             WHERE id = ?
             """,
             (now, entry_id),
