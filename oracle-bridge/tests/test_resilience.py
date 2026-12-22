@@ -357,3 +357,295 @@ class TestIntegrationDegradedMode:
         assert result.price == 9999
         assert result.degraded
         assert adapter.degraded_state.degraded
+
+
+# ── DLQ Retry Backoff & Replay Regression Tests ──────────────────────────────
+
+
+class TestDLQRetryBackoff:
+    @pytest.fixture
+    def db_path(self) -> Path:
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+            path = Path(f.name)
+        yield path
+        os.unlink(path)
+
+    @staticmethod
+    def _make_adapter(
+        db_path: Path,
+        fetch_fn: object,
+        retry_config: RetryConfig,
+        feed_id: str = "CBL-EUA",
+    ):
+        from oracle_bridge.adapters.base import FeedAdapter, FeedAdapterConfig, FeedResult
+
+        class _InjectableAdapter(FeedAdapter):
+            adapter_name = "injectable"
+
+            def _fetch_price(self) -> FeedResult:
+                return fetch_fn()  # type: ignore[operator]
+
+        config = FeedAdapterConfig(
+            feed_id=feed_id,
+            retry=retry_config,
+            degraded_mode_threshold=100,
+            dlq_db_path=str(db_path),
+        )
+        return _InjectableAdapter(config)
+
+    @pytest.mark.parametrize("max_retries", [0, 1, 2, 3])
+    def test_dlq_insert_on_failure(self, db_path: Path, max_retries: int) -> None:
+        """Exhausting retries inserts a DLQ record with expected attempt_count."""
+        call_count = 0
+
+        def always_fail():
+            nonlocal call_count
+            call_count += 1
+            raise RuntimeError("upstream 503")
+
+        retry_cfg = RetryConfig(
+            max_retries=max_retries,
+            base_delay_seconds=0.01,
+            max_delay_seconds=0.05,
+            jitter_factor=0.0,
+        )
+        adapter = self._make_adapter(db_path, always_fail, retry_cfg)
+        try:
+            with patch("oracle_bridge.resilience.time.sleep"):
+                with pytest.raises(RuntimeError, match="upstream 503"):
+                    adapter.fetch()
+
+            assert call_count == max_retries + 1
+            assert adapter.dlq is not None
+            entries = adapter.dlq.list_unreplayed()
+            assert len(entries) == 1
+            entry = entries[0]
+            assert entry.feed_id == "CBL-EUA"
+            assert "upstream 503" in entry.error_message
+            assert entry.attempt_count == max_retries + 1
+            assert entry.replayed is False
+            assert entry.replayed_at is None
+        finally:
+            if adapter.dlq is not None:
+                adapter.dlq.close()
+
+    @pytest.mark.parametrize(
+        ("failures_before_success", "base_delay", "max_delay"),
+        [
+            (1, 0.5, 10.0),
+            (2, 1.0, 10.0),
+            (3, 2.0, 5.0),
+            (4, 1.0, 4.0),
+        ],
+    )
+    def test_backoff_interval_enforcement_with_simulated_clock(
+        self,
+        failures_before_success: int,
+        base_delay: float,
+        max_delay: float,
+    ) -> None:
+        """Backoff delays are recalculated per attempt and simulated clock advances past each window."""
+        clock = {"now": 1000.0}
+        recorded_sleeps: list[float] = []
+        attempts = 0
+
+        def fake_sleep(delay: float) -> None:
+            recorded_sleeps.append(delay)
+            clock["now"] += delay
+
+        def flaky_callable() -> int:
+            nonlocal attempts
+            attempts += 1
+            if attempts <= failures_before_success:
+                raise ConnectionError(f"transient failure {attempts}")
+            return 4200
+
+        cfg = RetryConfig(
+            max_retries=failures_before_success,
+            base_delay_seconds=base_delay,
+            max_delay_seconds=max_delay,
+            jitter_factor=0.0,
+        )
+        with patch("oracle_bridge.resilience.time.sleep", side_effect=fake_sleep):
+            result = retry(flaky_callable, cfg, context="dlq-backoff-test")
+
+        expected_delays = [
+            min(base_delay * (2**i), max_delay)
+            for i in range(failures_before_success)
+        ]
+        assert result == 4200
+        assert attempts == failures_before_success + 1
+        assert recorded_sleeps == expected_delays
+        assert clock["now"] == pytest.approx(1000.0 + sum(expected_delays))
+
+    @pytest.mark.parametrize("initial_retries", [0, 1, 2, 3])
+    def test_successful_retry_clears_record_and_resets_attempt_count(
+        self,
+        db_path: Path,
+        initial_retries: int,
+    ) -> None:
+        """Successful DLQ replay marks entry replayed and resets attempt_count to 0."""
+        from oracle_bridge.adapters.base import FeedResult
+
+        clock = {"now": 5000.0}
+        should_fail = True
+
+        def fake_sleep(delay: float) -> None:
+            clock["now"] += delay
+
+        def injectable_fetch() -> FeedResult:
+            if should_fail:
+                raise ConnectionError("temporary outage")
+            return FeedResult(
+                price=5125,
+                feed_id="CBL-EUA",
+                timestamp_utc=int(clock["now"]),
+            )
+
+        retry_cfg = RetryConfig(
+            max_retries=initial_retries,
+            base_delay_seconds=1.0,
+            max_delay_seconds=8.0,
+            jitter_factor=0.0,
+        )
+        adapter = self._make_adapter(db_path, injectable_fetch, retry_cfg)
+        try:
+            with patch("oracle_bridge.resilience.time.sleep", side_effect=fake_sleep):
+                with pytest.raises(ConnectionError, match="temporary outage"):
+                    adapter.fetch()
+
+            assert adapter.dlq is not None
+            unreplayed = adapter.dlq.list_unreplayed()
+            assert len(unreplayed) == 1
+            entry_id = unreplayed[0].id
+            assert entry_id is not None
+            assert unreplayed[0].attempt_count == initial_retries + 1
+
+            # Advance simulated clock past backoff window and recover upstream
+            clock["now"] += retry_cfg.max_delay_seconds + 1.0
+            should_fail = False
+
+            with patch("oracle_bridge.resilience.time.sleep", side_effect=fake_sleep):
+                replayed = adapter.replay_dlq_entry(entry_id)
+
+            assert replayed is True
+            assert adapter.dlq.count_unreplayed() == 0
+            assert adapter.dlq.list_unreplayed() == []
+
+            # Verify persisted SQLite row has replayed=1 and attempt_count=0
+            conn = sqlite3.connect(str(db_path))
+            try:
+                row = conn.execute(
+                    "SELECT attempt_count, replayed, replayed_at FROM dead_letter_queue WHERE id = ?",
+                    (entry_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+
+            assert row is not None
+            assert row[0] == 0
+            assert row[1] == 1
+            assert row[2] is not None
+        finally:
+            if adapter.dlq is not None:
+                adapter.dlq.close()
+
+    @pytest.mark.parametrize("max_retries", [1, 2])
+    def test_max_retries_exhaustion_leaves_entry_unreplayed(
+        self,
+        db_path: Path,
+        max_retries: int,
+    ) -> None:
+        """When replay exhausts max_retries, replay_dlq_entry returns False and original entry stays unreplayed."""
+        def always_fail():
+            raise TimeoutError("persistent timeout")
+
+        retry_cfg = RetryConfig(
+            max_retries=max_retries,
+            base_delay_seconds=0.5,
+            max_delay_seconds=4.0,
+            jitter_factor=0.0,
+        )
+        adapter = self._make_adapter(db_path, always_fail, retry_cfg)
+        try:
+            with patch("oracle_bridge.resilience.time.sleep"):
+                with pytest.raises(TimeoutError, match="persistent timeout"):
+                    adapter.fetch()
+
+            assert adapter.dlq is not None
+            original_entry = adapter.dlq.list_unreplayed()[0]
+            assert original_entry.id is not None
+
+            with patch("oracle_bridge.resilience.time.sleep"):
+                replayed = adapter.replay_dlq_entry(original_entry.id)
+
+            assert replayed is False
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                row = conn.execute(
+                    "SELECT attempt_count, replayed, replayed_at FROM dead_letter_queue WHERE id = ?",
+                    (original_entry.id,),
+                ).fetchone()
+            finally:
+                conn.close()
+
+            assert row is not None
+            assert row[0] == max_retries + 1
+            assert row[1] == 0
+            assert row[2] is None
+        finally:
+            if adapter.dlq is not None:
+                adapter.dlq.close()
+
+    def test_duplicate_replay_protection(self, db_path: Path) -> None:
+        """Replaying an already-replayed entry is a no-op and does not re-invoke fetch."""
+        from oracle_bridge.adapters.base import FeedResult
+
+        fetch_calls = 0
+        should_fail = True
+
+        def injectable_fetch() -> FeedResult:
+            nonlocal fetch_calls
+            fetch_calls += 1
+            if should_fail:
+                raise RuntimeError("transient error")
+            return FeedResult(price=4800, feed_id="CBL-EUA", timestamp_utc=2000)
+
+        retry_cfg = RetryConfig(max_retries=1, base_delay_seconds=0.01, jitter_factor=0.0)
+        adapter = self._make_adapter(db_path, injectable_fetch, retry_cfg)
+        try:
+            with patch("oracle_bridge.resilience.time.sleep"):
+                with pytest.raises(RuntimeError):
+                    adapter.fetch()
+
+            assert adapter.dlq is not None
+            entry_id = adapter.dlq.list_unreplayed()[0].id
+            assert entry_id is not None
+
+            should_fail = False
+            calls_before_replay = fetch_calls
+            with patch("oracle_bridge.resilience.time.sleep"):
+                first = adapter.replay_dlq_entry(entry_id)
+                second = adapter.replay_dlq_entry(entry_id)
+
+            assert first is True
+            assert second is False
+            assert fetch_calls == calls_before_replay + 1
+            assert adapter.dlq.count_unreplayed() == 0
+
+            # Idempotent mark_replayed preserves attempt_count == 0
+            adapter.dlq.mark_replayed(entry_id)
+            conn = sqlite3.connect(str(db_path))
+            try:
+                row = conn.execute(
+                    "SELECT attempt_count, replayed FROM dead_letter_queue WHERE id = ?",
+                    (entry_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+            assert row == (0, 1)
+        finally:
+            if adapter.dlq is not None:
+                adapter.dlq.close()
+
