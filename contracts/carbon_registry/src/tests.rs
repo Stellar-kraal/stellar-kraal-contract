@@ -234,3 +234,186 @@ fn test_prop_new_project_always_pending() {
         );
     }
 }
+
+// ── Argument-bound admin auth (AUDIT-REG-02) ───────────────────────────────
+
+fn register_project_with_auth(
+    env: &Env,
+    client: &CarbonRegistryClient<'_>,
+    name: Symbol,
+    vintage_year: u32,
+) -> BytesN<32> {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+
+    let owner = Address::generate(env);
+    client
+        .mock_auths(&[MockAuth {
+            address: &owner,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "register_project",
+                args: (owner.clone(), name.clone(), 1000_i128, vintage_year).into_val(env),
+                sub_invokes: &[],
+            },
+        }])
+        .register_project(&owner, &name, &1000_i128, &vintage_year)
+}
+
+#[test]
+fn test_verify_project_auth_bound_to_project_id() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+
+    let env = Env::default();
+    let (client, admin, _marketplace) = setup(&env);
+    let project_a = register_project_with_auth(&env, &client, symbol_short!("PROJA"), 2024);
+    let project_b = register_project_with_auth(&env, &client, symbol_short!("PROJB"), 2025);
+    assert_ne!(project_a, project_b);
+
+    // Auth proof generated for project_a must be rejected when used against project_b.
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "verify_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_verify_project(&project_b);
+    assert!(
+        res.is_err(),
+        "auth proof for project_a must not authorize verify_project on project_b"
+    );
+    assert_eq!(
+        client.get_project(&project_b).status,
+        ProjectStatus::Pending
+    );
+
+    // Auth proof matching project_a succeeds.
+    client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "verify_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .verify_project(&project_a);
+    assert_eq!(
+        client.get_project(&project_a).status,
+        ProjectStatus::Verified
+    );
+}
+
+#[test]
+fn test_suspend_project_auth_bound_to_project_id() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+
+    let env = Env::default();
+    let (client, admin, _marketplace) = setup(&env);
+    let project_a = register_project_with_auth(&env, &client, symbol_short!("PROJA"), 2024);
+    let project_b = register_project_with_auth(&env, &client, symbol_short!("PROJB"), 2025);
+
+    for pid in [&project_a, &project_b] {
+        client
+            .mock_auths(&[MockAuth {
+                address: &admin,
+                invoke: &MockAuthInvoke {
+                    contract: &client.address,
+                    fn_name: "verify_project",
+                    args: (pid.clone(),).into_val(&env),
+                    sub_invokes: &[],
+                },
+            }])
+            .verify_project(pid);
+    }
+
+    // Replaying project_a suspend auth against project_b must fail.
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "suspend_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_suspend_project(&project_b);
+    assert!(
+        res.is_err(),
+        "auth proof for project_a must not authorize suspend_project on project_b"
+    );
+    assert_eq!(
+        client.get_project(&project_b).status,
+        ProjectStatus::Verified
+    );
+
+    // Matching auth proof for project_a succeeds.
+    client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "suspend_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .suspend_project(&project_a);
+    assert_eq!(
+        client.get_project(&project_a).status,
+        ProjectStatus::Suspended
+    );
+}
+
+#[test]
+fn test_retire_project_auth_bound_to_project_id() {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+
+    let env = Env::default();
+    let (client, admin, _marketplace) = setup(&env);
+    let project_a = register_project_with_auth(&env, &client, symbol_short!("PROJA"), 2024);
+    let project_b = register_project_with_auth(&env, &client, symbol_short!("PROJB"), 2025);
+
+    // Replaying project_a retire auth against project_b must fail.
+    let res = client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "retire_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_retire_project(&project_b);
+    assert!(
+        res.is_err(),
+        "auth proof for project_a must not authorize retire_project on project_b"
+    );
+    assert_eq!(
+        client.get_project(&project_b).status,
+        ProjectStatus::Pending
+    );
+
+    // Matching auth proof for project_a succeeds.
+    client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "retire_project",
+                args: (project_a.clone(),).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .retire_project(&project_a);
+    assert_eq!(
+        client.get_project(&project_a).status,
+        ProjectStatus::Retired
+    );
+}
