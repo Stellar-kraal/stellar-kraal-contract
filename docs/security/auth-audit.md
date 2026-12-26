@@ -37,10 +37,10 @@ Legend: ✅ Pass · ⚠️ Warning · ❌ Fail · N/A Not applicable
 | # | Function | Checked Address | Line (approx.) | A1 | A2 | A3 | A4 | A5 | A6 | Notes |
 |---|----------|----------------|----------------|----|----|----|----|----|----|-------|
 | REG-01 | `register_project` | `owner` (caller-supplied) | ~113 | ✅ | ✅ | N/A | ❌ | N/A | ✅ | Owner registers their own project. Auth is first call after precondition check. Correct. |
-| REG-02 | `verify_project` | `cfg.admin` | ~139 | ✅ | ✅ | N/A | ✅ | ⚠️ | ✅ | Admin-only. Marks a project Verified, enabling credit issuance. High-value, no timelock. |
-| REG-03 | `suspend_project` | `cfg.admin` | ~160 | ✅ | ✅ | N/A | ✅ | ⚠️ | ✅ | Admin-only. Halts trading and minting for a project. Reversible but disruptive. No timelock. |
-| REG-04 | `retire_project` | `cfg.admin` | ~181 | ✅ | ✅ | N/A | ✅ | ✅ | ✅ | Admin-only. **Irreversible.** Permanently closes a project. Highest-risk registry operation. **Requires timelock.** |
-| REG-05 | `issue_credits` | `cfg.marketplace` | ~207 | ⚠️ | ⚠️ | N/A | ✅ | ⚠️ | ✅ | Only marketplace can call. Comment in source claims "marketplace OR admin" but code only calls `cfg.marketplace.require_auth()`. Admin cannot directly issue credits — this is an undocumented restriction. See AUDIT-REG-01. |
+| REG-02 | `verify_project` | `cfg.admin` | ~169 | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ | Admin-only. Marks a project Verified, enabling credit issuance. Uses `require_auth_for_args` bound to `id`. High-value, no timelock. |
+| REG-03 | `suspend_project` | `cfg.admin` | ~191 | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ | Admin-only. Halts trading and minting for a project. Uses `require_auth_for_args` bound to `id`. Reversible but disruptive. No timelock. |
+| REG-04 | `retire_project` | `cfg.admin` | ~209 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Admin-only. **Irreversible.** Permanently closes a project. Uses `require_auth_for_args` bound to `id`. Highest-risk registry operation. **Requires timelock.** |
+| REG-05 | `issue_credits` | `cfg.marketplace` | ~240 | ⚠️ | ⚠️ | N/A | ✅ | ⚠️ | ✅ | Only marketplace can call. Comment in source claims "marketplace OR admin" but code only calls `cfg.marketplace.require_auth()`. Admin cannot directly issue credits — this is an undocumented restriction. See AUDIT-REG-01. |
 
 ### 2.2 Findings
 
@@ -51,10 +51,10 @@ Legend: ✅ Pass · ⚠️ Warning · ❌ Fail · N/A Not applicable
 - **Risk:** Admin key compromise does not grant direct `issue_credits` capability, which is beneficial for containment. However, the misleading comment may cause future developers to introduce an incorrect dual-auth pattern.
 - **Recommendation:** Either add `cfg.admin.require_auth()` as an alternative (requiring one of the two to be present), or remove the misleading dead code and comment. Soroban does not natively support OR-auth; the pattern requires checking both and catching the auth error.
 
-#### AUDIT-REG-02 — No `require_auth_for_args` Usage
-- **Severity:** Informational
-- **Description:** None of the registry functions use `require_auth_for_args`. For `verify_project`, `suspend_project`, and `retire_project`, the project ID is not bound to the auth context — an admin can call these functions with any `project_id` they choose. This is intentional (admin is fully trusted for these operations) but should be documented.
-- **Recommendation:** Accept as-is; document in security policy that admin key compromise grants project lifecycle control over all projects.
+#### AUDIT-REG-02 — `require_auth_for_args` Usage on Admin Lifecycle Operations (Fixed)
+- **Severity:** Informational (Fixed)
+- **Description:** Previously, `verify_project`, `suspend_project`, and `retire_project` called `cfg.admin.require_auth()` without binding `project_id`. These three functions now call `cfg.admin.require_auth_for_args((id.clone(),).into_val(&e))`, preventing replay of an admin authorization proof across different projects.
+- **Status:** ✅ Fixed
 
 ### 2.3 Summary Table
 
@@ -231,15 +231,15 @@ Legend: ✅ Pass · ⚠️ Warning · ❌ Fail · N/A Not applicable
 
 | Contract | Function | Should Use require_auth_for_args? | Rationale |
 |----------|----------|-----------------------------------|-----------|
-| `carbon_registry` | `verify_project` | No | Admin is fully trusted for all projects; no per-project binding needed. |
-| `carbon_registry` | `suspend_project` | No | Same rationale. |
-| `carbon_registry` | `retire_project` | **Yes (recommended)** | Irreversible — binding the admin signature to the specific `project_id` prevents replay of a retirement authorization against a different project. |
+| `carbon_registry` | `verify_project` | ✅ Implemented | Admin signature is bound to the specific `project_id` via `require_auth_for_args` to prevent cross-project replay. |
+| `carbon_registry` | `suspend_project` | ✅ Implemented | Admin signature is bound to the specific `project_id` via `require_auth_for_args` to prevent cross-project replay. |
+| `carbon_registry` | `retire_project` | ✅ Implemented | Irreversible — admin signature is bound to the specific `project_id` via `require_auth_for_args` to prevent replay of a retirement authorization against a different project. |
 | `carbon_marketplace` | `mint_project_credits` | **Yes (recommended)** | Admin signature should be bound to the specific `(project_id, amount)` to prevent replay. |
 | `carbon_marketplace` | `pause_marketplace` | No | Boolean state; no arguments to bind. |
 | `carbon_oracle` | `rotate_key` | **Yes (required via timelock)** | The new pubkey should be explicitly bound in the timelock queue entry. |
 | `carbon_oracle` | `set_challenge_window` | No | Low-impact configuration parameter. |
 
-**Current state:** No contract uses `require_auth_for_args`. The highest-risk operations (`retire_project`, `mint_project_credits`, `rotate_key`) would benefit from argument binding.
+**Current state:** `carbon_registry` admin lifecycle operations (`verify_project`, `suspend_project`, `retire_project`) now use `require_auth_for_args`. Remaining highest-risk operations (`mint_project_credits`, `rotate_key`) would still benefit from argument binding.
 
 ---
 
@@ -298,7 +298,7 @@ See `contracts/carbon_timelock/` for the timelock guard implementation.
 | Item | Status |
 |------|--------|
 | All require_auth call sites catalogued | ✅ |
-| All require_auth_for_args call sites catalogued (none exist) | ✅ |
+| All require_auth_for_args call sites catalogued (`carbon_registry` REG-02/03/04) | ✅ |
 | Privilege escalation paths identified | ✅ |
 | Top-3 admin operations identified for timelock | ✅ |
 | Timelock implementation committed | ✅ |

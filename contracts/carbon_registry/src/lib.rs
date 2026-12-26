@@ -166,7 +166,7 @@ impl CarbonRegistry {
     /// Mark a project as Verified. Only admin may call this.
     pub fn verify_project(e: Env, id: BytesN<32>) -> Result<(), RegistryError> {
         let cfg = Self::load_config(&e)?;
-        cfg.admin.require_auth();
+        cfg.admin.require_auth_for_args((id.clone(),).into_val(&e));
 
         let key = project_key(&e, &id);
         let mut project: CarbonProject = e
@@ -188,7 +188,7 @@ impl CarbonRegistry {
     /// happens between those steps the state becomes inconsistent.
     pub fn suspend_project(e: Env, id: BytesN<32>) -> Result<(), RegistryError> {
         let cfg = Self::load_config(&e)?;
-        cfg.admin.require_auth();
+        cfg.admin.require_auth_for_args((id.clone(),).into_val(&e));
 
         let key = project_key(&e, &id);
         let mut project: CarbonProject = e
@@ -206,7 +206,7 @@ impl CarbonRegistry {
     /// Retire a project permanently. Only admin may call this.
     pub fn retire_project(e: Env, id: BytesN<32>) -> Result<(), RegistryError> {
         let cfg = Self::load_config(&e)?;
-        cfg.admin.require_auth();
+        cfg.admin.require_auth_for_args((id.clone(),).into_val(&e));
 
         let key = project_key(&e, &id);
         let mut project: CarbonProject = e
