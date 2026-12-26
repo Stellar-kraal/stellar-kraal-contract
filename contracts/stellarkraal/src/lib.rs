@@ -11,6 +11,7 @@ use soroban_sdk::{
 // ── Storage keys ─────────────────────────────────────────────────────────────
 
 const CONFIG: Symbol = symbol_short!("CONFIG");
+const ASSET_COUNTER: Symbol = symbol_short!("ASSETCTR");
 const LOAN_COUNTER: Symbol = symbol_short!("LOANCTR");
 
 // TTL thresholds and extension targets (ledgers). Same values used by the
@@ -248,13 +249,28 @@ impl StellarKraal {
         require_config(&e)?;
         owner.require_auth();
 
+        let asset_nonce: u64 = e.storage().instance().get(&ASSET_COUNTER).unwrap_or(0);
+        let next_asset_nonce = asset_nonce.checked_add(1).ok_or(Error::ArithmeticError)?;
+
         let mut seed = soroban_sdk::Bytes::new(&e);
         for b in e.ledger().sequence().to_be_bytes() {
+            seed.push_back(b);
+        }
+        // A checked monotonic instance counter distinguishes same-ledger
+        // registrations for both the same owner and different owners.
+        for b in next_asset_nonce.to_be_bytes() {
             seed.push_back(b);
         }
         let id: BytesN<32> = e.crypto().sha256(&seed).into();
 
         let akey = asset_key(&e, &id);
+        if e.storage().persistent().has(&akey) {
+            return Err(Error::ArithmeticError);
+        }
+        e.storage()
+            .instance()
+            .set(&ASSET_COUNTER, &next_asset_nonce);
+        bump_instance_ttl(&e);
         e.storage().persistent().set(
             &akey,
             &Asset {
