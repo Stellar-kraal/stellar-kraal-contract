@@ -403,3 +403,89 @@ fn test_persistent_ttl_survives_threshold() {
     let loan = client.get_loan(&loan_id);
     assert_eq!(loan.principal, 100_000);
 }
+
+#[test]
+fn test_register_two_assets_same_owner_same_ledger_distinct_ids() {
+    let env = make_env();
+    let client = deploy(&env);
+    let _ = init(&env, &client);
+    let owner = Address::generate(&env);
+
+    // Do not advance the ledger sequence between registrations.
+    let asset_id_1 = client.register_asset(
+        &owner,
+        &symbol_short!("CATTLE"),
+        &symbol_short!("TAG1"),
+        &1_000_000,
+    );
+    let asset_id_2 = client.register_asset(
+        &owner,
+        &symbol_short!("GOAT"),
+        &symbol_short!("TAG2"),
+        &2_000_000,
+    );
+
+    assert_ne!(asset_id_1, asset_id_2);
+
+    let asset_1 = client.get_asset(&asset_id_1);
+    assert_eq!(asset_1.owner, owner);
+    assert_eq!(asset_1.animal_type, symbol_short!("CATTLE"));
+    assert_eq!(asset_1.tag_id, symbol_short!("TAG1"));
+    assert_eq!(asset_1.appraised_value_xlm, 1_000_000);
+    assert!(!asset_1.on_loan);
+
+    let asset_2 = client.get_asset(&asset_id_2);
+    assert_eq!(asset_2.owner, owner);
+    assert_eq!(asset_2.animal_type, symbol_short!("GOAT"));
+    assert_eq!(asset_2.tag_id, symbol_short!("TAG2"));
+    assert_eq!(asset_2.appraised_value_xlm, 2_000_000);
+    assert!(!asset_2.on_loan);
+}
+
+#[test]
+fn test_register_assets_different_owners_same_ledger_preserves_active_loan() {
+    let env = make_env();
+    let client = deploy(&env);
+    let _ = init(&env, &client);
+    let owner_a = Address::generate(&env);
+    let owner_b = Address::generate(&env);
+
+    // Owner A registers an asset and opens loan L1.
+    let asset_a_id = client.register_asset(
+        &owner_a,
+        &symbol_short!("CATTLE"),
+        &symbol_short!("OA1"),
+        &1_000_000,
+    );
+    let loan_1 = client.open_loan(&owner_a, &asset_a_id, &500_000);
+
+    // Without advancing the ledger, Owner B registers a different asset.
+    let asset_b_id = client.register_asset(
+        &owner_b,
+        &symbol_short!("SHEEP"),
+        &symbol_short!("OB1"),
+        &800_000,
+    );
+
+    assert_ne!(asset_a_id, asset_b_id);
+
+    // Asset A must remain intact and locked on loan L1.
+    let asset_a = client.get_asset(&asset_a_id);
+    assert_eq!(asset_a.owner, owner_a);
+    assert_eq!(asset_a.tag_id, symbol_short!("OA1"));
+    assert!(asset_a.on_loan);
+    assert_eq!(
+        client.try_open_loan(&owner_a, &asset_a_id, &100_000),
+        Err(Ok(Error::AssetAlreadyOnLoan))
+    );
+
+    // Owner B can open loan L2 on Asset B independently.
+    let loan_2 = client.open_loan(&owner_b, &asset_b_id, &400_000);
+    assert_ne!(loan_1, loan_2);
+
+    // Repaying L1 unlocks Asset A without affecting Asset B or L2.
+    assert_eq!(client.repay_loan(&owner_a, &loan_1, &500_000), 0);
+    assert!(!client.get_asset(&asset_a_id).on_loan);
+    assert!(client.get_asset(&asset_b_id).on_loan);
+    assert!(client.get_loan(&loan_2).active);
+}

@@ -119,7 +119,7 @@
                   "symbol": "ASSET"
                 },
                 {
-                  "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                  "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                 }
               ]
             },
@@ -139,7 +139,7 @@
                       "symbol": "ASSET"
                     },
                     {
-                      "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                      "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                     }
                   ]
                 },
@@ -221,6 +221,14 @@
                       "wasm": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                     },
                     "storage": [
+                      {
+                        "key": {
+                          "symbol": "ASSETCTR"
+                        },
+                        "val": {
+                          "u64": 1
+                        }
+                      },
                       {
                         "key": {
                           "symbol": "CONFIG"

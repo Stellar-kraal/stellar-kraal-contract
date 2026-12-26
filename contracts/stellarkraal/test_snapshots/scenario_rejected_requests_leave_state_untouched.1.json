@@ -187,7 +187,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                 },
                 {
-                  "bytes": "3655ca59b7d566ae06297c200f98d04da2e8e89812d627bc29297c25db60362d"
+                  "bytes": "991044793cc63d8ddeff910b173440e34793911880893ffca08dcc6059bbd247"
                 },
                 {
                   "i128": {
@@ -230,7 +230,7 @@
                   "symbol": "ASSET"
                 },
                 {
-                  "bytes": "3655ca59b7d566ae06297c200f98d04da2e8e89812d627bc29297c25db60362d"
+                  "bytes": "991044793cc63d8ddeff910b173440e34793911880893ffca08dcc6059bbd247"
                 }
               ]
             },
@@ -250,7 +250,7 @@
                       "symbol": "ASSET"
                     },
                     {
-                      "bytes": "3655ca59b7d566ae06297c200f98d04da2e8e89812d627bc29297c25db60362d"
+                      "bytes": "991044793cc63d8ddeff910b173440e34793911880893ffca08dcc6059bbd247"
                     }
                   ]
                 },
@@ -319,7 +319,7 @@
                   "symbol": "LOAN"
                 },
                 {
-                  "bytes": "fa0fa81cf6b5101030782b1fe117ef97421dea7fcc7fdfda5b287bb95f4c51db"
+                  "bytes": "8092c478a0d3b9b756d4f518883280689b6b1de98e8fcc36e4c03caba8628d03"
                 }
               ]
             },
@@ -339,7 +339,7 @@
                       "symbol": "LOAN"
                     },
                     {
-                      "bytes": "fa0fa81cf6b5101030782b1fe117ef97421dea7fcc7fdfda5b287bb95f4c51db"
+                      "bytes": "8092c478a0d3b9b756d4f518883280689b6b1de98e8fcc36e4c03caba8628d03"
                     }
                   ]
                 },
@@ -359,7 +359,7 @@
                         "symbol": "asset_id"
                       },
                       "val": {
-                        "bytes": "3655ca59b7d566ae06297c200f98d04da2e8e89812d627bc29297c25db60362d"
+                        "bytes": "991044793cc63d8ddeff910b173440e34793911880893ffca08dcc6059bbd247"
                       }
                     },
                     {
@@ -440,6 +440,14 @@
                       "wasm": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                     },
                     "storage": [
+                      {
+                        "key": {
+                          "symbol": "ASSETCTR"
+                        },
+                        "val": {
+                          "u64": 1
+                        }
+                      },
                       {
                         "key": {
                           "symbol": "CONFIG"

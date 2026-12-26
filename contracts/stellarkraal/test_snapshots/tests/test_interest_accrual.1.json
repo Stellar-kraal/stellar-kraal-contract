@@ -110,7 +110,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                 },
                 {
-                  "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                  "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                 },
                 {
                   "i128": {
@@ -138,7 +138,7 @@
                   "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
                 },
                 {
-                  "bytes": "33904e5bf454916334572c57a915798f3dc455846ef335e88a6986ad067070af"
+                  "bytes": "735c7d44c332cf53345339d951cc56db61783cde512c41779e88a10493843878"
                 },
                 {
                   "i128": {
@@ -174,7 +174,7 @@
                   "symbol": "ASSET"
                 },
                 {
-                  "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                  "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                 }
               ]
             },
@@ -194,7 +194,7 @@
                       "symbol": "ASSET"
                     },
                     {
-                      "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                      "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                     }
                   ]
                 },
@@ -263,7 +263,7 @@
                   "symbol": "LOAN"
                 },
                 {
-                  "bytes": "33904e5bf454916334572c57a915798f3dc455846ef335e88a6986ad067070af"
+                  "bytes": "735c7d44c332cf53345339d951cc56db61783cde512c41779e88a10493843878"
                 }
               ]
             },
@@ -283,7 +283,7 @@
                       "symbol": "LOAN"
                     },
                     {
-                      "bytes": "33904e5bf454916334572c57a915798f3dc455846ef335e88a6986ad067070af"
+                      "bytes": "735c7d44c332cf53345339d951cc56db61783cde512c41779e88a10493843878"
                     }
                   ]
                 },
@@ -303,7 +303,7 @@
                         "symbol": "asset_id"
                       },
                       "val": {
-                        "bytes": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119"
+                        "bytes": "3423cfe2ed780f5d09ddaf78a84acaa6d9597f593e102ec1566e7d723cb1ef9b"
                       }
                     },
                     {
@@ -384,6 +384,14 @@
                       "wasm": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                     },
                     "storage": [
+                      {
+                        "key": {
+                          "symbol": "ASSETCTR"
+                        },
+                        "val": {
+                          "u64": 1
+                        }
+                      },
                       {
                         "key": {
                           "symbol": "CONFIG"
